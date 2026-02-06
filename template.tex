@@ -1,0 +1,61 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{array}
+\setlength{\parindent}{0pt}
+
+\begin{document}
+
+% ---------- Header with Logo ----------
+\begin{minipage}{0.6\textwidth}
+    \includegraphics[width=5cm]{zerosol_logo.png}
+    Airport City, Liberation Road, 4th Floor, Silver Star Tower, Accra-Ghana
+\end{minipage}
+\begin{minipage}{0.4\textwidth}
+\begin{flushright}
+\textbf{\Large INVOICE}\\
+\vspace{0.3cm}
+Invoice ID: {{ invoice_id }}\\
+Issue Date: {{ issue_date }}\\
+Due Date: {{ due_date }}
+\end{flushright}
+\end{minipage}
+
+\vspace{1.2cm}
+
+% ---------- Customer ----------
+\textbf{Billed To:}\\
+{{ customer_name }}
+
+\vspace{0.8cm}
+
+% ---------- Table ----------
+\begin{tabular}{|p{10cm}|r|}
+\hline
+\textbf{Description} & \textbf{Amount (GHS)} \\
+\hline
+{{ description }} & {{ amount }} \\
+\hline
+\end{tabular}
+
+\vspace{0.5cm}
+
+\begin{flushright}
+\textbf{Total Due: GHS {{ amount }}}
+\end{flushright}
+
+\vspace{1cm}
+
+% \textbf{Billing Period:} {{ period }} \\[20pt]
+
+
+Payment due within agreed terms.\\
+Thank you for your business.\\
+
+\vfill
+
+\tiny{
+This quotation is subject to the warranty coverage incorporated herein by this reference. Terms and conditions are available upon request. Please ensure that our Purchase Order number is clearly indicated in other documents. Your Purchase Order number will be quoted as our reference on packing lists and invoices. Please also advise us on exact quantity(ies) required, be it partial or full and draw our attention to any incorrect pricing. Please indicate the delivery address of the follwing goods or services to the specified location according to the agreed delivery date. All vehicles are subject to quality inspection by ZEROSOL Ltd. and reports may be provided based on inspection, prior to acceptance of of delivery.\\[10pt]
+\textcopyright Zerosol Ltd. 2026}
+
+\end{document}

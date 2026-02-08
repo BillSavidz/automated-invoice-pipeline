@@ -21,17 +21,17 @@ creds = ServiceAccountCredentials.from_json_keyfile_name(
 )
 client = gspread.authorize(creds)
 
-# ---------- GOOGLE DRIVE AUTH SETUP (PERSISTENT + OFFLINE ----------
+# ---------- GOOGLE DRIVE AUTH SETUP (PERSISTENT + OFFLINE) ----------
 gauth = GoogleAuth()
 
 gauth.LoadClientConfigFile("client_secrets.json")
 
-# Force offline access so we get a refresh_token
+# Force offline access to get a refresh_token
 gauth.settings["get_refresh_token"] = True
 gauth.settings["access_type"] = "offline"
 gauth.settings["approval_prompt"] = "force"
 
-# This tells PyDrive to store credentials locally
+# Tells PyDrive to store credentials locally
 gauth.LoadCredentialsFile("drive_credentials.json")
 
 if gauth.credentials is None:
@@ -63,6 +63,27 @@ os.makedirs(OUTPUT_DIR, exist_ok=True)
 # ---------- GENERATE ----------
 print("\n🔹 Starting invoice generation...\n")
 
+# Need this helper function to escape special characters and prevent LaTeX breaking on some user input (input containing \  {  }  %  $  &  #  _  or ^)
+def latex_escape(text):
+    if text is None:
+        return ""
+    replacements = {
+        "\\": r"\textbackslash{}",
+        "&": r"\&",
+        "%": r"\%",
+        "$": r"\$",
+        "#": r"\#",
+        "_": r"\_",
+        "{": r"\{",
+        "}": r"\}",
+        "^": r"\^{}",
+        "~": r"\~{}",
+    }
+    for char, escaped in replacements.items():
+        text = text.replace(char, escaped)
+    return text
+
+
 all_rows = sheet.get_all_values()
 headers = all_rows[0]
 
@@ -77,13 +98,13 @@ for idx, row in enumerate(all_rows[1:], start=2):  # start=2 because row 1 is he
     print(f"➡️ Generating invoice: {invoice_id}")
 
     tex_content = latex_template.render(
-        invoice_id=row_dict["Invoice_ID"],
-        customer_name=row_dict["Customer_Name"],
-        period=row_dict["Period"],
-        description=row_dict["Description"],
-        amount=row_dict["Amount_GHS"],
-        issue_date=row_dict["Issue_Date"],
-        due_date=row_dict["Due_Date"]
+        invoice_id=latex_escape(row_dict["Invoice_ID"]),
+        customer_name=latex_escape(row_dict["Customer_Name"]),
+        period=latex_escape(row_dict["Period"]),
+        description=latex_escape(row_dict["Description"]),
+        amount=row_dict["Amount_GHS"],  # numeric, safe
+        issue_date=latex_escape(row_dict["Issue_Date"]),
+        due_date=latex_escape(row_dict["Due_Date"])
     )
 
     tex_file = os.path.join(OUTPUT_DIR, f"{invoice_id}.tex")

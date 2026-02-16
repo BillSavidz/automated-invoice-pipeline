@@ -6,10 +6,12 @@
 
 \begin{document}
 
-% ---------- Header with Logo ----------
+% Header, logo, address
+% -------------------------------------------
+
 \begin{minipage}{0.6\textwidth}
     \includegraphics[width=5cm]{zerosol_logo.png}\\
-\small{Airport City, Liberation Road, \\4th Floor, Silver Star Tower, \\Accra-Ghana}
+    \small{Airport City, Liberation Road, \\4th Floor, Silver Star Tower, \\Accra-Ghana}
 \end{minipage}
 \begin{minipage}{0.4\textwidth}
 \begin{flushright}
@@ -23,39 +25,60 @@ Due Date: {{ due_date }}
 
 \vspace{1.2cm}
 
-% ---------- Customer ----------
+% Customer
+% -------------------------------------------
+
 \textbf{Billed To:}\\
-{{ customer_name }}
+{{ customer_name }}\\
+{{ customer_address }}
+
 
 \vspace{0.8cm}
 
-% ---------- Table ----------
+% Line items table
+% -------------------------------------------
+
+\renewcommand{\arraystretch}{1.3}
+
 \begin{tabular}{|p{10cm}|r|}
 \hline
 \textbf{Description} & \textbf{Amount (GHS)} \\
 \hline
-{{ description }} & {{ amount }} \\
+
+{% for desc, amt in line_items %}
+{{ desc }} & {{ "%.2f"|format(amt) }} \\
 \hline
+{% endfor %}
+
 \end{tabular}
 
-\vspace{0.5cm}
+\vspace{0.8cm}
 
+% totals
+% -------------------------------------------
 \begin{flushright}
-\textbf{Total Due: GHS {{ amount }}}
+\begin{tabular}{lr}
+Subtotal: & GHS {{ "%.2f"|format(subtotal) }} \\
+VAT: & GHS {{ "%.2f"|format(vat_amount) }} \\
+\hline
+\textbf{Total Due:} & \textbf{GHS {{ "%.2f"|format(total) }}} \\
+\end{tabular}
 \end{flushright}
 
 \vspace{1cm}
 
-% \textbf{Billing Period:} {{ period }} \\[20pt]
 
-
-Payment due within agreed terms.\\
-Thank you for your business.\\
+% Payment due within agreed terms.\\
+% Thank you for your business.
 
 \vfill
 
+% footer text
+% -------------------------------------------
+
 \tiny{
-This quotation is subject to the warranty coverage incorporated herein by this reference. Terms and conditions are available upon request. Please ensure that our Purchase Order number is clearly indicated in other documents. Your Purchase Order number will be quoted as our reference on packing lists and invoices. Please also advise us on exact quantity(ies) required, be it partial or full and draw our attention to any incorrect pricing. Please indicate the delivery address of the follwing goods or services to the specified location according to the agreed delivery date. All vehicles are subject to quality inspection by ZEROSOL Ltd. and reports may be provided based on inspection, prior to acceptance of of delivery.\\[10pt]
-\textcopyright Zerosol Ltd. 2026}
+This quotation is subject to the warranty coverage incorporated herein by this reference. Terms and conditions are available upon request. Please ensure that our Purchase Order number is clearly indicated in other documents. Your Purchase Order number will be quoted as our reference on packing lists and invoices. Please also advise us on exact quantity(ies) required, be it partial or full and draw our attention to any incorrect pricing. Please indicate the delivery address of the following goods or services to the specified location according to the agreed delivery date. All vehicles are subject to quality inspection by ZEROSOL Ltd. and reports may be provided based on inspection, prior to acceptance of delivery.\\[10pt]
+\textcopyright\ Zerosol Ltd. 2026
+}
 
 \end{document}

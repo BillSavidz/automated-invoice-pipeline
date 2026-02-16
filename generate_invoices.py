@@ -1,72 +1,35 @@
 import os
 import subprocess
+from collections import defaultdict
+
 import gspread
 from oauth2client.service_account import ServiceAccountCredentials
 from jinja2 import Template
+
 from pydrive2.auth import GoogleAuth
 from pydrive2.drive import GoogleDrive
+import shutil
 
-# ---------- CONFIG ----------
-SPREADSHEET_NAME = "Invoices"
+
+# Config
+# ----------------------------------------------------
+
+DRIVE_FOLDER_ID = "1RYpBMWBmlzkzuy6rfAozsLm5iqjm80q7" #Invoices folder
+SPREADSHEET_NAME = "invoice-requests"
 SHEET_NAME = "Invoice_Data"
 OUTPUT_DIR = "output"
 TEMPLATE_FILE = "template.tex"
 
-# ---------- AUTH ----------
-scope = ["https://spreadsheets.google.com/feeds",
-         "https://www.googleapis.com/auth/drive"]
-
-creds = ServiceAccountCredentials.from_json_keyfile_name(
-    "service_account.json", scope
-)
-client = gspread.authorize(creds)
-
-# ---------- GOOGLE DRIVE AUTH SETUP (PERSISTENT + OFFLINE) ----------
-gauth = GoogleAuth()
-
-gauth.LoadClientConfigFile("client_secrets.json")
-
-# Force offline access to get a refresh_token
-gauth.settings["get_refresh_token"] = True
-gauth.settings["access_type"] = "offline"
-gauth.settings["approval_prompt"] = "force"
-
-# Tells PyDrive to store credentials locally
-gauth.LoadCredentialsFile("drive_credentials.json")
-
-if gauth.credentials is None:
-    gauth.LocalWebserverAuth()
-elif gauth.access_token_expired:
-    gauth.Refresh()
-else:
-    gauth.Authorize()
-
-gauth.SaveCredentialsFile("drive_credentials.json")
-
-drive = GoogleDrive(gauth)
+VAT_RATE = 0.15  # 15% VAT
 
 
-DRIVE_FOLDER_ID = "18wGZA8UlZFKbjmUbMcl1TdhOBlMmZhq5"
+# Latex escaping
+# ----------------------------------------------------
 
-# ---------- LOAD DATA ----------
-print("🔹 Connecting to Google Sheets...")
-sheet = client.open(SPREADSHEET_NAME).worksheet(SHEET_NAME)
-records = sheet.get_all_records()
-print(f"🔹 {len(records)} rows found.")
-
-print("🔹 Loading LaTeX template...")
-with open(TEMPLATE_FILE, encoding="utf-8") as f:
-    latex_template = Template(f.read())
-
-os.makedirs(OUTPUT_DIR, exist_ok=True)
-
-# ---------- GENERATE ----------
-print("\n🔹 Starting invoice generation...\n")
-
-# Need this helper function to escape special characters and prevent LaTeX breaking on some user input (input containing \  {  }  %  $  &  #  _  or ^)
 def latex_escape(text):
     if text is None:
         return ""
+
     replacements = {
         "\\": r"\textbackslash{}",
         "&": r"\&",
@@ -79,32 +42,137 @@ def latex_escape(text):
         "^": r"\^{}",
         "~": r"\~{}",
     }
+
     for char, escaped in replacements.items():
         text = text.replace(char, escaped)
+
     return text
 
+
+# ============================================================
+# GOOGLE SHEETS AUTH (SERVICE ACCOUNT)
+# ============================================================
+
+print("🔹 Connecting to Google Sheets...")
+
+scope = [
+    "https://spreadsheets.google.com/feeds",
+    "https://www.googleapis.com/auth/drive",
+]
+
+creds = ServiceAccountCredentials.from_json_keyfile_name(
+    "service_account.json",
+    scope
+)
+
+client = gspread.authorize(creds)
+sheet = client.open(SPREADSHEET_NAME).worksheet(SHEET_NAME)
 
 all_rows = sheet.get_all_values()
 headers = all_rows[0]
 
-for idx, row in enumerate(all_rows[1:], start=2):  # start=2 because row 1 is headers
-    row_dict = dict(zip(headers, row))
-    status = str(row_dict.get("Status", "")).strip()
+print(f"🔹 {len(all_rows) - 1} rows found.")
 
-    if status != "DRAFT":
+
+# ============================================================
+# GOOGLE DRIVE AUTH (PERSISTENT OAUTH)
+# ============================================================
+
+gauth = GoogleAuth()
+gauth.LoadClientConfigFile("client_secrets.json")
+
+# Ensure refresh token
+gauth.settings["get_refresh_token"] = True
+gauth.settings["access_type"] = "offline"
+gauth.settings["approval_prompt"] = "force"
+
+gauth.LoadCredentialsFile("drive_credentials.json")
+
+if gauth.credentials is None:
+    gauth.LocalWebserverAuth()
+elif gauth.access_token_expired:
+    gauth.Refresh()
+else:
+    gauth.Authorize()
+
+gauth.SaveCredentialsFile("drive_credentials.json")
+drive = GoogleDrive(gauth)
+
+
+# Load LaTeX template
+# ----------------------------------------------
+
+print("🔹 Loading LaTeX template...")
+
+with open(TEMPLATE_FILE, encoding="utf-8") as f:
+    latex_template = Template(f.read())
+
+os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+
+# Group rows by invoice ID
+# ----------------------------------------------
+
+print("\n🔹 Grouping line items by Invoice_ID...\n")
+
+invoices = defaultdict(list)
+
+for idx, row in enumerate(all_rows[1:], start=2):
+    row_dict = dict(zip(headers, row))
+
+    if row_dict.get("Status", "").strip() != "Draft":
         continue
 
-    invoice_id = row_dict["Invoice_ID"]
+    invoices[row_dict["Invoice_ID"]].append((idx, row_dict))
+
+
+# Generate invoices
+# ----------------------------------------------
+
+for invoice_id, invoice_rows in invoices.items():
     print(f"➡️ Generating invoice: {invoice_id}")
 
+    first_row = invoice_rows[0][1]
+
+    customer_name = latex_escape(first_row["Customer_Name"])
+    customer_address = latex_escape(first_row["Billing_address"])
+    period = latex_escape(first_row["Valid_Until"])
+    issue_date = latex_escape(first_row["Issue_Date"])
+    due_date = latex_escape(first_row["Due_Date"])
+
+    # Build line items
+    # ------------------------------
+    line_items = []
+    subtotal = 0.0
+
+    for _, row in invoice_rows:
+        desc = latex_escape(row["Description"])
+
+        try:
+            amount = float(row["Amount_GHS"])
+        except ValueError:
+            print(f"❌ Invalid amount in invoice {invoice_id}: {row['Amount_GHS']}")
+            continue
+
+        subtotal += amount
+        line_items.append((desc, amount))
+
+    vat_amount = 0 #round(subtotal * VAT_RATE, 2)
+    total_amount = round(subtotal + vat_amount, 2)
+
+    # Render LaTeX
+    # ------------------------------
     tex_content = latex_template.render(
-        invoice_id=latex_escape(row_dict["Invoice_ID"]),
-        customer_name=latex_escape(row_dict["Customer_Name"]),
-        period=latex_escape(row_dict["Period"]),
-        description=latex_escape(row_dict["Description"]),
-        amount=row_dict["Amount_GHS"],  # numeric, safe
-        issue_date=latex_escape(row_dict["Issue_Date"]),
-        due_date=latex_escape(row_dict["Due_Date"])
+        invoice_id=latex_escape(invoice_id),
+        customer_name=customer_name,
+        customer_address=customer_address,
+        period=period,
+        issue_date=issue_date,
+        due_date=due_date,
+        line_items=line_items,
+        subtotal=subtotal,
+        vat_amount=vat_amount,
+        total=total_amount
     )
 
     tex_file = os.path.join(OUTPUT_DIR, f"{invoice_id}.tex")
@@ -113,7 +181,7 @@ for idx, row in enumerate(all_rows[1:], start=2):  # start=2 because row 1 is he
     with open(tex_file, "w", encoding="utf-8") as f:
         f.write(tex_content)
 
-    print("   ⚙️  Compiling with pdflatex...")
+    print("   ⚙️  Compiling PDF...")
     result = subprocess.run(
         [
             "pdflatex",
@@ -131,34 +199,68 @@ for idx, row in enumerate(all_rows[1:], start=2):  # start=2 because row 1 is he
         print(result.stdout)
         continue
 
+    # Upload to Drive
+    # -----------------------------------------------
+
     print("   ☁️ Uploading to Google Drive...")
 
     pdf_path = os.path.join(OUTPUT_DIR, f"{invoice_id}.pdf")
 
     file_drive = drive.CreateFile({
-        'title': f"{invoice_id}.pdf",
-        'parents': [{'id': DRIVE_FOLDER_ID}]
+        "title": f"{invoice_id}.pdf",
+        "parents": [{"id": DRIVE_FOLDER_ID}]
     })
 
     file_drive.SetContentFile(pdf_path)
     file_drive.Upload()
 
+    # Make public
     file_drive.InsertPermission({
-        'type': 'anyone',
-        'value': 'anyone',
-        'role': 'reader'
+        "type": "anyone",
+        "value": "anyone",
+        "role": "reader"
     })
 
-    public_link = file_drive['alternateLink']
+    # PDF link
+    file_id = file_drive["id"]
+    short_link = f"https://drive.google.com/open?id={file_id}"
 
-    print(f"   ✅ Uploaded.")
-    print(f"   🔗 Public link: {public_link}")
+    print(f"   🔗 Public link: {short_link}")
 
-    # ---------- UPDATE SHEET ----------
+    # Update sheet
+    # -------------------------------------------
+
     print("   📝 Updating Google Sheet...")
 
-    sheet.update(f"I{idx}:J{idx}", [["INVOICE READY", public_link]])
+    for row_idx, _ in invoice_rows:
+        sheet.update(
+            f"I{row_idx}:J{row_idx}",
+            [["Invoice Ready", short_link]]
+        )
 
     print("   ✅ Sheet updated.\n")
 
-print("🎉 Invoice generation process completed.")
+print("🎉 Invoice generation complete.")
+
+# Organize PDFs into output/invoices (just to put all the PDFs into one place and ignore the .tex and junk files)
+# ----------------------------------------------------
+
+# print("📁 Organizing PDFs...")
+
+# invoice_dir = os.path.join(OUTPUT_DIR, "invoices")
+# os.makedirs(invoice_dir, exist_ok=True)
+
+# moved = 0
+
+# for file in os.listdir(OUTPUT_DIR):
+#     if file.lower().endswith(".pdf"):
+#         src = os.path.join(OUTPUT_DIR, file)
+#         dst = os.path.join(invoice_dir, file)
+
+#         if src != dst:
+#             shutil.move(src, dst)
+#             moved += 1
+
+# print(f"📦 {moved} PDFs moved into {invoice_dir}")
+
+# Commented out the last section because of a PermissionError. I'll probably fix that later (or not :))

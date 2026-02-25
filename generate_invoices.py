@@ -14,13 +14,13 @@ import shutil
 # Config
 # ----------------------------------------------------
 
-DRIVE_FOLDER_ID = "1RYpBMWBmlzkzuy6rfAozsLm5iqjm80q7" #Invoices folder
+DRIVE_FOLDER_ID = "1RYpBMWBmlzkzuy6rfAozsLm5iqjm80q7"  # Invoices folder
 SPREADSHEET_NAME = "invoice-requests"
 SHEET_NAME = "Invoice_Data"
 OUTPUT_DIR = "output"
 TEMPLATE_FILE = "template.tex"
 
-VAT_RATE = 0.15  # 15% VAT
+VAT_RATE = 0.15  # 15% VAT (currently disabled below)
 
 
 # Latex escaping
@@ -75,28 +75,45 @@ print(f"🔹 {len(all_rows) - 1} rows found.")
 
 
 # ============================================================
-# GOOGLE DRIVE AUTH (PERSISTENT OAUTH)
+# GOOGLE DRIVE AUTH (SELF-HEALING OAUTH)
+# Fixes invalid_grant / revoked token automatically
 # ============================================================
+
+print("🔐 Authenticating Google Drive...")
 
 gauth = GoogleAuth()
 gauth.LoadClientConfigFile("client_secrets.json")
 
-# Ensure refresh token
+# Ensure refresh token is always requested
 gauth.settings["get_refresh_token"] = True
 gauth.settings["access_type"] = "offline"
 gauth.settings["approval_prompt"] = "force"
 
-gauth.LoadCredentialsFile("drive_credentials.json")
+try:
+    gauth.LoadCredentialsFile("drive_credentials.json")
 
-if gauth.credentials is None:
+    if gauth.credentials is None:
+        raise Exception("No credentials found")
+
+    if gauth.access_token_expired:
+        gauth.Refresh()
+    else:
+        gauth.Authorize()
+
+except Exception:
+    # Token expired, revoked, or corrupted
+    print("⚠️ Drive token invalid. Re-authenticating...")
+
+    if os.path.exists("drive_credentials.json"):
+        os.remove("drive_credentials.json")
+
     gauth.LocalWebserverAuth()
-elif gauth.access_token_expired:
-    gauth.Refresh()
-else:
-    gauth.Authorize()
 
+# Save fresh credentials
 gauth.SaveCredentialsFile("drive_credentials.json")
 drive = GoogleDrive(gauth)
+
+print("✅ Google Drive authenticated.\n")
 
 
 # Load LaTeX template
@@ -157,7 +174,8 @@ for invoice_id, invoice_rows in invoices.items():
         subtotal += amount
         line_items.append((desc, amount))
 
-    vat_amount = 0 #round(subtotal * VAT_RATE, 2)
+    # VAT currently disabled
+    vat_amount = 0  # round(subtotal * VAT_RATE, 2)
     total_amount = round(subtotal + vat_amount, 2)
 
     # Render LaTeX
@@ -242,8 +260,11 @@ for invoice_id, invoice_rows in invoices.items():
 
 print("🎉 Invoice generation complete.")
 
+
 # Organize PDFs into output/invoices (just to put all the PDFs into one place and ignore the .tex and junk files)
 # ----------------------------------------------------
+# Left commented intentionally due to PermissionError during runtime.
+# This is usually caused by PDF being open in a viewer or Windows file lock.
 
 # print("📁 Organizing PDFs...")
 
@@ -262,5 +283,3 @@ print("🎉 Invoice generation complete.")
 #             moved += 1
 
 # print(f"📦 {moved} PDFs moved into {invoice_dir}")
-
-# Commented out the last section because of a PermissionError. I'll probably fix that later (or not :))
